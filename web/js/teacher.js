@@ -320,6 +320,24 @@
     return data;
   }
 
+  // Lehrer-Passwort erst auf Klick zeigen (die Lehrkraft-Ansicht ist oft am Beamer zu sehen)
+  function showPassword() {
+    const body = openModal(`<h2 class="modal-title">Lehrer-Passwort</h2>
+      <p class="muted small">Damit meldest du dich an einem anderen Gerät in der Lehrkraft-Ansicht an. Am Beamer besser nicht aufdecken.</p>
+      <div class="row"><code class="big-code" id="pw-text">••••••••</code>
+      <button class="btn" id="pw-show">Zeigen</button></div>
+      <p class="error" id="pw-error" role="alert"></p>`);
+    body.querySelector('#pw-show').addEventListener('click', async ev => {
+      const btn = ev.currentTarget;
+      const text = body.querySelector('#pw-text');
+      if (btn.dataset.open) { text.textContent = '••••••••'; btn.textContent = 'Zeigen'; delete btn.dataset.open; return; }
+      try {
+        const r = await api('GET', '/api/teacher/password', undefined, S.token);
+        text.textContent = r.password; btn.textContent = 'Verbergen'; btn.dataset.open = '1';
+      } catch (e) { body.querySelector('#pw-error').textContent = e.message; }
+    });
+  }
+
   function openBackup(msg) {
     const last = Number(store.get('nw_last_backup')) || 0;
     const body = openModal(`<h2 class="modal-title">Daten sichern</h2>
@@ -992,6 +1010,7 @@
     if (other) other.addEventListener('click', () => { store.set('nw_addr_idx', String((idx + 1) % addrs.length)); showAccess(); });
   }
   $('btn-beamer-code').addEventListener('click', showAccess);
+  $('btn-password').addEventListener('click', showPassword);
 
   start();
 })();

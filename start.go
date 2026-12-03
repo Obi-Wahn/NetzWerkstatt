@@ -170,6 +170,12 @@ func main() {
 			store.RoomCode = randomDigits(4)
 		}
 	}
+	// Ein neues Passwort lieber über die Umgebung übergeben (z. B. von der Schulapp-Zentrale):
+	// Was in der Befehlszeile steht, sehen andere Programme in der Prozessliste.
+	if *pw == "" {
+		*pw = strings.TrimSpace(os.Getenv("NETZWERKSTATT_PASSWORT"))
+	}
+	os.Unsetenv("NETZWERKSTATT_PASSWORT")
 	if *pw != "" {
 		store.TeacherPassword = *pw
 	}
@@ -242,7 +248,9 @@ func main() {
 	fmt.Println()
 	fmt.Println("  Lehrkraft-Ansicht:")
 	fmt.Printf("      http://localhost:%d/lehrer\n", p)
-	fmt.Printf("  Lehrer-Passwort:   %s\n", store.TeacherPassword)
+	// Das Passwort steht bewusst nicht im Fenster: Das ist oft am Beamer zu sehen.
+	// Die Lehrkraft-Ansicht zeigt es unter „Lehrer-Passwort“.
+	fmt.Println("  Lehrer-Passwort:   in der Lehrkraft-Ansicht unter „Lehrer-Passwort“")
 	fmt.Println()
 	fmt.Println("  Daten werden gespeichert in:")
 	fmt.Println("      " + path)
@@ -259,6 +267,7 @@ func main() {
 			fmt.Println()
 			fmt.Println("  Der Browser konnte nicht automatisch geöffnet werden.")
 			fmt.Printf("  Bitte selbst öffnen: http://localhost:%d/lehrer\n", p)
+			fmt.Printf("  Lehrer-Passwort:     %s\n", store.TeacherPassword)
 		}
 	}
 
