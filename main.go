@@ -848,7 +848,7 @@ func (srv *Server) routes() http.Handler {
 		if !ok {
 			srv.addPwFail(who)
 			time.Sleep(700 * time.Millisecond)
-			fail(w, 403, "Falsches Passwort. Es steht im Fenster des NetzWerkstatt-Servers.")
+			fail(w, 403, "Falsches Passwort. Es steht in der Lehrkraft-Ansicht am Lehrer-PC unter „Lehrer-Passwort“.")
 			return
 		}
 		srv.tmu.Lock()
@@ -868,6 +868,19 @@ func (srv *Server) routes() http.Handler {
 		delete(srv.teacherTokens, bearer(r))
 		srv.tmu.Unlock()
 		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
+
+	// Das Lehrer-Passwort, nur für eine angemeldete Lehrkraft (zum Anmelden an anderen Geräten)
+	mux.HandleFunc("GET /api/teacher/password", func(w http.ResponseWriter, r *http.Request) {
+		if !srv.isTeacher(r) {
+			fail(w, 401, "Bitte als Lehrkraft anmelden.")
+			return
+		}
+		s.mu.Lock()
+		pw := s.TeacherPassword
+		s.mu.Unlock()
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, 200, map[string]string{"password": pw})
 	})
 
 	mux.HandleFunc("GET /api/teacher/overview", func(w http.ResponseWriter, r *http.Request) {

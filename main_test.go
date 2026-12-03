@@ -322,6 +322,18 @@ func TestLehrerPasswort(t *testing.T) {
 	}
 }
 
+func TestLehrerPasswortNurFuerLehrkraft(t *testing.T) {
+	srv, h, teacher := testServer(t)
+	srv.store.TeacherPassword = "geheim1234"
+	if code, _ := call(t, h, "GET", "/api/teacher/password", "", nil); code != 401 {
+		t.Fatalf("Ohne Anmeldung kein Passwort: %d", code)
+	}
+	code, r := call(t, h, "GET", "/api/teacher/password", teacher, nil)
+	if code != 200 || r["password"] != "geheim1234" {
+		t.Fatalf("Angemeldete Lehrkraft sollte das Passwort sehen: %d %v", code, r)
+	}
+}
+
 func TestFreigabenProKlasse(t *testing.T) {
 	srv, h, teacher := testServer(t)
 	room := srv.store.RoomCode

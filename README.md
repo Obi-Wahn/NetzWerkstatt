@@ -52,7 +52,7 @@ Es muss nichts installiert werden.
 3. Starten: unter Windows Doppelklick auf `NetzWerkstatt.exe`, unter Linux `start.sh`, auf dem Mac `start.command`.
    - Windows zeigt beim ersten Start evtl. „Der Computer wurde durch Windows geschützt“ → „Weitere Informationen“ → „Trotzdem ausführen“. Die Frage nach dem Netzwerkzugriff mit „Zugriff zulassen“ beantworten.
    - Der Mac blockiert das Programm beim ersten Start, weil es nicht bei Apple registriert ist: Rechtsklick auf `start.command` → „Öffnen“ → „Öffnen“. Ab macOS 15 stattdessen unter Systemeinstellungen → „Datenschutz & Sicherheit“ auf „Dennoch öffnen“ klicken. Die genaue Anleitung steht in der LIESMICH.txt.
-4. Das Programm prüft Speicherort, Port und Netzwerkverbindung selbst, meldet Probleme verständlich und öffnet danach die **Lehrkraft-Ansicht** im Browser – bereits angemeldet. Im Fenster mit den Startmeldungen stehen die Adresse für die Klasse, der Raumcode und das Lehrer-Passwort.
+4. Das Programm prüft Speicherort, Port und Netzwerkverbindung selbst, meldet Probleme verständlich und öffnet danach die **Lehrkraft-Ansicht** im Browser – bereits angemeldet. Im Fenster mit den Startmeldungen stehen die Adresse für die Klasse und der Raumcode. Das Lehrer-Passwort steht bewusst nicht dort, weil das Fenster oft am Beamer zu sehen ist: Die Lehrkraft-Ansicht zeigt es auf Klick unter **„Lehrer-Passwort“**.
 5. In der Lehrkraft-Ansicht „Zugang am Beamer“ wählen. Die Schülerinnen und Schüler öffnen die angezeigte Adresse im Browser (Edge, Chrome, Firefox oder Safari auf dem iPad) und melden sich mit Vornamen oder Kürzel, dem Raumcode und einem selbst ausgedachten vierstelligen Code an. Mit diesem Code kann sich niemand unter fremdem Namen anmelden.
 
 Das Fenster mit den Startmeldungen während der Stunde offen lassen. Zum Beenden das Fenster schließen; alle Arbeiten bleiben gespeichert, beim nächsten Start geht es dort weiter.
@@ -83,7 +83,7 @@ Das Fenster mit den Startmeldungen während der Stunde offen lassen. Zum Beenden
 - **Jemand hat den vierstelligen Code vergessen:** In der Lehrkraft-Ansicht bei der Person „Code zurücksetzen“ wählen. Beim nächsten Anmelden gilt dann der neu eingegebene Code.
 - **Der Raumcode ist anders als beim letzten Mal:** Er wird bei jedem Start neu ausgewürfelt. Wer schon angemeldet ist, arbeitet trotzdem einfach weiter. Ein fester Raumcode lässt sich mit einer [Startoption](#startoptionen-für-fortgeschrittene) festlegen.
 - **Das Programm wurde ein zweites Mal gestartet:** Dann öffnet es nur die Lehrkraft-Ansicht der bereits laufenden NetzWerkstatt.
-- **Das Lehrer-Passwort ist vergessen:** Es steht im Fenster mit den Startmeldungen und bleibt gespeichert, bis es geändert wird. Ein neues lässt sich mit der Startoption `-passwort` festlegen.
+- **Das Lehrer-Passwort ist vergessen:** Am Lehrer-PC öffnet sich die Lehrkraft-Ansicht beim Start schon angemeldet; dort zeigt der Knopf „Lehrer-Passwort“ es an. Es bleibt gespeichert, bis es geändert wird. Ein neues lässt sich mit der Startoption `-passwort` festlegen oder, ohne dass es in der Prozessliste auftaucht, mit der Umgebungsvariable `NETZWERKSTATT_PASSWORT`.
 - **Die Lehrkraft-Ansicht verlangt plötzlich das Passwort:** Eine Lehrer-Anmeldung verfällt nach 12 Stunden ohne Benutzung und nach einem Neustart des Programms. Solange die Lehrkraft-Ansicht offen ist, bleibt man angemeldet. Am Ende der Stunde am besten oben auf „Abmelden“ klicken, vor allem an einem Rechner, den auch andere benutzen.
 - **Ein Schüler kann sich nicht neu anmelden („schon sehr viele … angemeldet“):** Pro Klasse sind höchstens 150 Konten möglich. Nicht mehr benötigte Konten unter „Schüler verwalten“ löschen oder eine neue Klasse anlegen.
 
@@ -171,7 +171,7 @@ NetzWerkstatt.exe -port 8080 -raumcode 1234 -passwort geheim -daten pfad/zur/dat
 | --- | --- |
 | `-port` | Port, unter dem die NetzWerkstatt erreichbar ist (Standard: 8080) |
 | `-raumcode` | fester Raumcode statt eines neu ausgewürfelten |
-| `-passwort` | neues Lehrer-Passwort festlegen |
+| `-passwort` | neues Lehrer-Passwort festlegen (unsichtbar für andere Programme: Umgebungsvariable `NETZWERKSTATT_PASSWORT`) |
 | `-daten` | anderer Speicherort für die Datendatei |
 | `-kein-browser` | den Browser beim Start nicht öffnen |
 
