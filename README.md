@@ -46,7 +46,7 @@ Es muss nichts installiert werden.
 
 1. Unter [**Releases**](https://github.com/Obi-Wahn/NetzWerkstatt/releases/latest) das passende Paket herunterladen:
    - Windows: `NetzWerkstatt-Windows.zip`
-   - Linux: `NetzWerkstatt-Linux.tar.gz`
+   - Linux: `NetzWerkstatt-Linux.tar.gz` (auch für den Raspberry Pi: `start.sh` wählt das passende Programm)
    - Mac (Apple-Chip und Intel): `NetzWerkstatt-Mac.zip`
 2. Das Paket entpacken und den Ordner an einen festen Ort legen (z. B. „Dokumente“ oder USB-Stick). Nicht direkt aus der ZIP-Datei starten.
 3. Starten: unter Windows Doppelklick auf `NetzWerkstatt.exe`, unter Linux `start.sh`, auf dem Mac `start.command`.

@@ -11,7 +11,10 @@ mkdir -p dist/NetzWerkstatt-Windows dist/NetzWerkstatt-Linux dist/NetzWerkstatt-
 export CGO_ENABLED=0
 FLAGS="-s -w -X main.Version=$VERSION"
 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$FLAGS" -o dist/NetzWerkstatt-Windows/NetzWerkstatt.exe .
+# Linux: PCs (amd64) und Raspberry Pi (arm64 für 64-Bit-, arm für 32-Bit-Pi-OS); start.sh wählt das passende
 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "$FLAGS" -o dist/NetzWerkstatt-Linux/netzwerkstatt .
+GOOS=linux   GOARCH=arm64 go build -trimpath -ldflags "$FLAGS" -o dist/NetzWerkstatt-Linux/netzwerkstatt-arm64 .
+GOOS=linux   GOARCH=arm GOARM=7 go build -trimpath -ldflags "$FLAGS" -o dist/NetzWerkstatt-Linux/netzwerkstatt-arm .
 # Mac: je ein Programm für Apple-Chips und Intel; start.command wählt das passende
 GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags "$FLAGS" -o dist/NetzWerkstatt-Mac/netzwerkstatt-apple .
 GOOS=darwin  GOARCH=amd64 go build -trimpath -ldflags "$FLAGS" -o dist/NetzWerkstatt-Mac/netzwerkstatt-intel .
@@ -19,7 +22,7 @@ GOOS=darwin  GOARCH=amd64 go build -trimpath -ldflags "$FLAGS" -o dist/NetzWerks
 sed 's/$/\r/' paket/LIESMICH-Windows.txt > dist/NetzWerkstatt-Windows/LIESMICH.txt
 cp paket/LIESMICH-Linux.txt dist/NetzWerkstatt-Linux/LIESMICH.txt
 cp paket/start.sh dist/NetzWerkstatt-Linux/start.sh
-chmod +x dist/NetzWerkstatt-Linux/start.sh dist/NetzWerkstatt-Linux/netzwerkstatt
+chmod +x dist/NetzWerkstatt-Linux/start.sh dist/NetzWerkstatt-Linux/netzwerkstatt dist/NetzWerkstatt-Linux/netzwerkstatt-arm64 dist/NetzWerkstatt-Linux/netzwerkstatt-arm
 cp paket/LIESMICH-Mac.txt dist/NetzWerkstatt-Mac/LIESMICH.txt
 cp paket/start.command dist/NetzWerkstatt-Mac/start.command
 chmod +x dist/NetzWerkstatt-Mac/start.command dist/NetzWerkstatt-Mac/netzwerkstatt-apple dist/NetzWerkstatt-Mac/netzwerkstatt-intel

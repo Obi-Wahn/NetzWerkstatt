@@ -22,6 +22,9 @@ So geht's (keine Installation nötig):
    selbst ausgedachten vierstelligen Code an. Vergessene Codes setzt die
    Lehrkraft in ihrer Ansicht mit „Code zurücksetzen“ zurück.
 
+Läuft auf PCs und auf dem Raspberry Pi (ab Pi 3, 32- oder 64-Bit-Pi-OS):
+„start.sh“ wählt das passende Programm von selbst.
+
 Beenden: im Terminal Strg+C drücken oder das Fenster schließen.
 
 Datenschutz
