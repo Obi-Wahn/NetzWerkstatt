@@ -181,6 +181,7 @@ Startet die [Schulapp-Zentrale](https://github.com/Obi-Wahn/schulapp-control-cen
 
 - **Klassen aus der Zentrale:** Jede Klasse hat eine eigene Datei im Ordner `netzwerkstatt-klassen` neben der Datendatei, mit eigenen Schülern, Arbeiten, Freischaltungen und eigenen Aufgaben. Mehrere Klassen arbeiten gleichzeitig. Klassen werden in der Zentrale angelegt und umbenannt.
 - **Anmeldung ohne Passwort:** Lehrkräfte und Kinder kommen mit einem Einmal-Schlüssel aus der Zentrale an (unterschrieben mit dem Geheimnis, gültig eine Minute und nur einmal). Eine Lehrkraft sieht nur ihre eigenen Klassen und wählt sie oben in der Lehrkraft-Ansicht. Kinder aus einer Klasse mit Kinderliste sind sofort angemeldet; sonst geben sie Name und eigenen Code ein, der Raumcode entfällt.
+- **Sichern und Löschen je Klasse:** Die Zentrale kann die Datei einer Klasse sichern, löschen und wieder einspielen, etwa zum Schuljahreswechsel. Auch das geht nur mit einem Einmal-Schlüssel.
 - **Bisherige Daten:** Die alte Datendatei bleibt unverändert. Admins der Zentrale sehen sie als „Bisherige Daten“. Das Lehrer-Passwort ist der Notzugang (zeigt alle Klassen); in der Lehrkraft-Ansicht sehen es nur Admins.
 - **Eigene Aufgaben** gehören zu einer Klasse; „In andere Klasse kopieren“ legt sie in einer weiteren Klasse an.
 
@@ -211,7 +212,7 @@ Auf GitHub unter Releases → „Draft a new release“ einen neuen Tag wie `v0.
 | `start.go` | Start: Prüfungen, Meldungen, Browser öffnen |
 | `main.go` | Server: Anmeldung, Speichern, Lehrkraft-Schnittstelle, Auslieferung der Webseiten |
 | `backup.go` | Sicherung herunterladen und wiederherstellen |
-| `zentrale.go` | Betrieb mit der Schulapp-Zentrale: Einmal-Schlüssel, Datei je Klasse, Klassenwahl |
+| `zentrale.go` | Betrieb mit der Schulapp-Zentrale: Einmal-Schlüssel, Datei je Klasse, Klassenwahl, Sichern/Löschen je Klasse |
 | `paket/` | Anleitungen und Startskript für die Download-Pakete |
 | `web/js/sim.js` | Netzwerkmodell und Simulation (Weg der Pakete, DNS, HTTP) |
 | `web/js/tasks.js` | Aufgaben, Teilziele und Musterlösungen |

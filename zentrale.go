@@ -11,6 +11,9 @@
 //     angemeldet an (…/lehrer#zentrale=… bzw. …/#zentrale=…). Der Schlüssel
 //     ist mit dem Geheimnis unterschrieben, gilt eine Minute und nur einmal.
 //   - Eine Lehrkraft sieht nur die Klassen, die im Schlüssel stehen.
+//   - Die Zentrale kann die Daten einer Klasse sichern, löschen und wieder
+//     einspielen (POST /api/zentrale/klasse, Rollen klasse-sichern,
+//     klasse-loeschen und klasse-einspielen).
 //   - Die bisherige Datendatei bleibt, wie sie ist. Admins sehen sie als
 //     „Bisherige Daten“. Das Lehrer-Passwort bleibt als Notzugang: Wer es kennt,
 //     sieht alle Klassen.
@@ -22,9 +25,11 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -52,12 +57,13 @@ type zKlasse struct {
 type zSchluessel struct {
 	V       int       `json:"v"`
 	App     string    `json:"app"`
-	Rolle   string    `json:"rolle"` // admin, lehrkraft, kind, klasse, abmelden
+	Rolle   string    `json:"rolle"` // admin, lehrkraft, kind, klasse, abmelden, klasse-sichern, -loeschen, -einspielen
 	ID      string    `json:"id"`    // Konto oder Kind
 	Name    string    `json:"name"`
 	Klassen []zKlasse `json:"klassen"`
 	Exp     int64     `json:"exp"`
-	N       string    `json:"n"` // Zufallsnummer, gilt nur einmal
+	N       string    `json:"n"`              // Zufallsnummer, gilt nur einmal
+	Hash    string    `json:"hash,omitempty"` // klasse-einspielen: SHA-256 des mitgeschickten Inhalts
 }
 
 // zSitzung: eine Lehrkraft, die über die Zentrale (oder mit dem Notzugang) angemeldet ist.
@@ -215,6 +221,84 @@ func (z *zentrale) alleKlassen() []zKlasse {
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	return out
+}
+
+// loeschen entfernt die Daten einer Klasse samt ihrer Klassen-Zugänge.
+func (z *zentrale) loeschen(id string) error {
+	if !zKlassenID.MatchString(id) {
+		return errors.New("Ungültige Klasse.")
+	}
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	if s := z.stores[id]; s != nil {
+		// Ein Schreibvorgang, der gerade läuft, soll die Datei nicht wieder anlegen.
+		s.wmu.Lock()
+		s.mu.Lock()
+		s.dirty = false
+		s.mu.Unlock()
+		defer s.wmu.Unlock()
+	}
+	delete(z.stores, id)
+	for t, v := range z.tickets {
+		if v.klasse == id {
+			delete(z.tickets, t)
+		}
+	}
+	if err := os.Remove(z.pfad(id)); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("Die Daten der Klasse ließen sich nicht löschen: %v", err)
+	}
+	return nil
+}
+
+// einspielen ersetzt die Daten einer Klasse durch gesicherte (aus „Klasse sichern“ der Zentrale).
+func (z *zentrale) einspielen(c zKlasse, daten []byte) error {
+	var probe Store
+	if !zKlassenID.MatchString(c.ID) || len(daten) == 0 || json.Unmarshal(daten, &probe) != nil {
+		return errors.New("Die gesicherten Daten der Klasse sind beschädigt.")
+	}
+	if err := z.loeschen(c.ID); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(z.ordner, 0o700); err != nil {
+		return fmt.Errorf("Der Ordner für die Klassen ließ sich nicht anlegen: %v", err)
+	}
+	hilf := z.pfad(c.ID) + ".neu"
+	if err := os.WriteFile(hilf, daten, 0o600); err != nil {
+		return fmt.Errorf("Die Daten der Klasse ließen sich nicht schreiben: %v", err)
+	}
+	if err := os.Rename(hilf, z.pfad(c.ID)); err != nil {
+		os.Remove(hilf)
+		return fmt.Errorf("Die Daten der Klasse ließen sich nicht schreiben: %v", err)
+	}
+	_, err := z.oeffnen(c) // lädt neu und übernimmt den Namen aus der Zentrale
+	return err
+}
+
+// beschreibung: was in den Daten einer Klasse steckt, für den Lösch-Dialog der Zentrale.
+func (s *Store) beschreibung() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kinder, arbeiten := 0, 0
+	for _, st := range s.Students {
+		if !st.Teacher {
+			kinder++
+		}
+	}
+	for _, je := range s.Works {
+		arbeiten += len(je)
+	}
+	teile := []string{anzahl(kinder, "Kind", "Kinder"), anzahl(arbeiten, "Arbeit", "Arbeiten")}
+	if n := len(s.CustomTasks); n > 0 {
+		teile = append(teile, anzahl(n, "eigene Aufgabe", "eigene Aufgaben"))
+	}
+	return strings.Join(teile, ", ")
+}
+
+func anzahl(n int, eins, mehr string) string {
+	if n == 1 {
+		return "1 " + eins
+	}
+	return fmt.Sprintf("%d %s", n, mehr)
 }
 
 func (z *zentrale) flushAll() {
@@ -495,6 +579,86 @@ func (srv *Server) zentraleRoutes(mux *http.ServeMux) {
 			srv.z.mu.Unlock()
 		}
 		writeJSON(w, 200, map[string]any{"ok": true, "abgemeldet": n})
+	})
+
+	// Sichern, Löschen und Einspielen einer Klasse durch die Zentrale (Schuljahreswechsel).
+	// Der Inhalt ist base64(JSON {Dateiname: base64(Datei)}), hier genau eine Datei „<Klasse>.json“.
+	mux.HandleFunc("POST /api/zentrale/klasse", func(w http.ResponseWriter, r *http.Request) {
+		if srv.z == nil {
+			fail(w, 404, "Diese NetzWerkstatt läuft ohne Schulapp-Zentrale.")
+			return
+		}
+		var req struct{ Key, Inhalt string }
+		b, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
+		if err != nil || json.Unmarshal(b, &req) != nil {
+			fail(w, 400, "Ungültige Anfrage.")
+			return
+		}
+		k, err := srv.z.pruefen(req.Key)
+		if err != nil || len(k.Klassen) != 1 || !strings.HasPrefix(k.Rolle, "klasse-") {
+			fail(w, 403, "Ungültige Anfrage.")
+			return
+		}
+		id := k.Klassen[0].ID
+		switch k.Rolle {
+		case "klasse-sichern":
+			dateien := map[string]string{}
+			beschreibung := ""
+			if s := srv.z.vorhanden(id); s != nil {
+				s.mu.Lock()
+				s.dirty = true // frisch schreiben, damit die Datei alles enthält
+				s.mu.Unlock()
+				s.flush()
+				inhalt, err := os.ReadFile(srv.z.pfad(id))
+				if err != nil {
+					fail(w, 500, "Die Daten der Klasse ließen sich nicht lesen.")
+					return
+				}
+				dateien[id+".json"] = base64.StdEncoding.EncodeToString(inhalt)
+				beschreibung = s.beschreibung()
+			}
+			writeJSON(w, 200, map[string]any{"ok": true, "dateien": dateien, "beschreibung": beschreibung})
+		case "klasse-loeschen":
+			beschreibung := ""
+			if s := srv.z.vorhanden(id); s != nil {
+				beschreibung = s.beschreibung()
+			}
+			if err := srv.z.loeschen(id); err != nil {
+				fail(w, 500, err.Error())
+				return
+			}
+			writeJSON(w, 200, map[string]any{"ok": true, "beschreibung": beschreibung})
+		case "klasse-einspielen":
+			summe := sha256.Sum256([]byte(req.Inhalt))
+			if k.Hash == "" || !hmac.Equal([]byte(k.Hash), []byte(hex.EncodeToString(summe[:]))) {
+				fail(w, 403, "Ungültige Anfrage.")
+				return
+			}
+			roh, err := base64.StdEncoding.DecodeString(req.Inhalt)
+			var dateien map[string]string
+			if err != nil || json.Unmarshal(roh, &dateien) != nil {
+				fail(w, 400, "Ungültiger Inhalt.")
+				return
+			}
+			var daten []byte
+			for name, b64 := range dateien {
+				if name != id+".json" {
+					fail(w, 400, "Ungültiger Inhalt.")
+					return
+				}
+				if daten, err = base64.StdEncoding.DecodeString(b64); err != nil {
+					fail(w, 400, "Ungültiger Inhalt.")
+					return
+				}
+			}
+			if err := srv.z.einspielen(k.Klassen[0], daten); err != nil {
+				fail(w, 400, err.Error())
+				return
+			}
+			writeJSON(w, 200, map[string]any{"ok": true})
+		default:
+			fail(w, 403, "Ungültige Anfrage.")
+		}
 	})
 
 	// Eigene Aufgabe in eine andere Klasse kopieren (gleiche ID: dort ersetzt)

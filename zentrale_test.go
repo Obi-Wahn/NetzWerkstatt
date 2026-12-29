@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -291,5 +292,70 @@ func TestZentraleAufgabeKopieren(t *testing.T) {
 	// In eine fremde Klasse nicht
 	if code, _ := zCall(t, h, "POST", "/api/teacher/custom-copy", becker, k5a.ID, map[string]string{"id": "eigen-router", "to": "ffff0000"}); code != 403 {
 		t.Fatalf("fremde Klasse: %d", code)
+	}
+}
+
+func TestZentraleKlasseSichernLoeschenEinspielen(t *testing.T) {
+	srv, h := zTestServer(t)
+	_, r := zLogin(t, h, zSchluessel{Rolle: "kind", ID: "k1", Name: "Mia", Klassen: []zKlasse{k5a}})
+	mia := r["token"].(string)
+	klasse := func(rolle, inhalt, hash string) (int, map[string]any) {
+		key := schluessel(testGeheim, zSchluessel{Rolle: rolle, Klassen: []zKlasse{k5a}, Hash: hash})
+		return zCall(t, h, "POST", "/api/zentrale/klasse", "", "", map[string]string{"key": key, "inhalt": inhalt})
+	}
+
+	// Sichern liefert die Datei der Klasse und was darin steckt
+	code, r := klasse("klasse-sichern", "", "")
+	if code != 200 || r["beschreibung"] != "1 Kind, 0 Arbeiten" {
+		t.Fatalf("sichern: %d %v", code, r)
+	}
+	dateien := r["dateien"].(map[string]any)
+	datei := dateien[k5a.ID+".json"].(string)
+	if roh, _ := base64.StdEncoding.DecodeString(datei); !strings.Contains(string(roh), "Mia") {
+		t.Fatalf("gesicherte Datei: %s", roh)
+	}
+	// Ein Schlüssel für eine andere Aufgabe reicht nicht
+	if code, _ := klasse("lehrkraft", "", ""); code != 403 {
+		t.Fatalf("fremde Rolle: %d", code)
+	}
+
+	// Löschen: Datei weg, Mia abgemeldet
+	if code, r := klasse("klasse-loeschen", "", ""); code != 200 || r["beschreibung"] != "1 Kind, 0 Arbeiten" {
+		t.Fatalf("löschen: %d %v", code, r)
+	}
+	if _, err := os.Stat(srv.z.pfad(k5a.ID)); !os.IsNotExist(err) {
+		t.Fatal("Datei der Klasse ist noch da")
+	}
+	if code, _ := zCall(t, h, "GET", "/api/me", mia, "", nil); code != 401 {
+		t.Fatalf("nach dem Löschen noch angemeldet: %d", code)
+	}
+	srv.z.flushAll()
+	if _, err := os.Stat(srv.z.pfad(k5a.ID)); !os.IsNotExist(err) {
+		t.Fatal("Datei der Klasse wurde wieder angelegt")
+	}
+
+	// Einspielen nur mit passender Prüfsumme
+	inhaltRoh, _ := json.Marshal(map[string]string{k5a.ID + ".json": datei})
+	inhalt := base64.StdEncoding.EncodeToString(inhaltRoh)
+	summe := sha256.Sum256([]byte(inhalt))
+	if code, _ := klasse("klasse-einspielen", inhalt, strings.Repeat("0", 64)); code != 403 {
+		t.Fatalf("falsche Prüfsumme: %d", code)
+	}
+	fremd, _ := json.Marshal(map[string]string{"../boese.json": datei})
+	fb := base64.StdEncoding.EncodeToString(fremd)
+	fs := sha256.Sum256([]byte(fb))
+	if code, _ := klasse("klasse-einspielen", fb, hex.EncodeToString(fs[:])); code != 400 {
+		t.Fatalf("fremder Dateiname: %d", code)
+	}
+	if code, r := klasse("klasse-einspielen", inhalt, hex.EncodeToString(summe[:])); code != 200 {
+		t.Fatalf("einspielen: %d %v", code, r)
+	}
+	if code, r := klasse("klasse-sichern", "", ""); code != 200 || r["beschreibung"] != "1 Kind, 0 Arbeiten" {
+		t.Fatalf("nach dem Einspielen: %d %v", code, r)
+	}
+	// Ohne Zentrale gibt es den Aufruf nicht
+	srv.z = nil
+	if code, _ := zCall(t, h, "POST", "/api/zentrale/klasse", "", "", map[string]string{"key": "x"}); code != 404 {
+		t.Fatalf("ohne Zentrale: %d", code)
 	}
 }
