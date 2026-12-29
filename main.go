@@ -47,6 +47,10 @@ type Student struct {
 	CodeHash string `json:"codeHash,omitempty"`
 	// Class ist die ID der Klasse, in der sich der Schüler angemeldet hat (leer = ohne Klasse).
 	Class string `json:"class,omitempty"`
+	// ZID ist die Kennung des Kindes in der Schulapp-Zentrale (leer = ohne Zentrale angemeldet).
+	ZID string `json:"zid,omitempty"`
+	// Konto: Mit der Zentrale gehört der Baukasten-Zugang zu diesem Lehrkraft-Konto.
+	Konto string `json:"konto,omitempty"`
 }
 
 // Freigaben: Was die Schüler sehen dürfen. Jede Klasse hat ihre eigenen Freigaben;
@@ -120,7 +124,10 @@ type Store struct {
 	Freigaben                                  // gelten, solange keine Klassen angelegt sind
 	CustomTasks     []json.RawMessage          `json:"customTasks"`
 	Classes         []*Class                   `json:"classes"`
-	ActiveClass     string                     `json:"activeClass"` // ID der aktiven Klasse ("" = keine Klassen angelegt)
+	ActiveClass     string                     `json:"activeClass"`           // ID der aktiven Klasse ("" = keine Klassen angelegt)
+	ZName           string                     `json:"klassenName,omitempty"` // Klassenname aus der Schulapp-Zentrale
+
+	zid string // Kennung der Klasse in der Zentrale ("" = bisherige Datendatei)
 
 	mu    sync.Mutex
 	wmu   sync.Mutex // nur ein Schreibvorgang zur Zeit
@@ -441,6 +448,13 @@ func (s *Store) inActiveClass(st *Student) bool {
 // studentByToken findet den angemeldeten Schüler; Schüler aus nicht aktiven Klassen
 // gelten als abgemeldet. Aufrufer muss s.mu halten.
 func (s *Store) studentByToken(tok string) *Student {
+	if s.zid != "" {
+		// Mit der Zentrale steht die Klasse vorne im Token („klasse.token“).
+		var ok bool
+		if tok, ok = strings.CutPrefix(tok, s.zid+"."); !ok {
+			return nil
+		}
+	}
 	if tok == "" {
 		return nil
 	}
@@ -513,6 +527,9 @@ type Server struct {
 	// Anmeldeversuche der Lehrkraft nacheinander prüfen: Viele gleichzeitige Anfragen
 	// bringen so keinen Vorteil beim Durchprobieren.
 	pwMu sync.Mutex
+	// Betrieb mit der Schulapp-Zentrale (nil = ohne)
+	z          *zentrale
+	zSitzungen map[string]*zSitzung // Lehrkraft-Token -> Konto und Klassen aus der Zentrale
 }
 
 type codeFail struct {
@@ -551,6 +568,7 @@ func (srv *Server) dropOldTeacherTokens() {
 	for tok, last := range srv.teacherTokens {
 		if time.Since(last) > teacherIdle {
 			delete(srv.teacherTokens, tok)
+			delete(srv.zSitzungen, tok)
 		}
 	}
 }
@@ -634,18 +652,32 @@ func normName(n string) string {
 
 func (srv *Server) routes() http.Handler {
 	mux := http.NewServeMux()
-	s := srv.store
+	srv.zentraleRoutes(mux)
 
 	mux.HandleFunc("GET /api/info", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]string{"app": "NetzWerkstatt", "version": Version})
+		// „zentrale“: Version der Anmeldung über die Schulapp-Zentrale, die dieses Programm versteht
+		writeJSON(w, 200, map[string]any{"app": "NetzWerkstatt", "version": Version, "zentrale": 1, "zentraleAktiv": srv.z != nil})
 	})
 
 	// Schüler-Anmeldung: Name + Raumcode + eigener vierstelliger Code
 	mux.HandleFunc("POST /api/login", func(w http.ResponseWriter, r *http.Request) {
-		var req struct{ Name, Room, Code string }
+		var req struct{ Name, Room, Code, Ticket string }
 		if err := readBody(r, &req); err != nil {
 			fail(w, 400, "Ungültige Anfrage.")
 			return
+		}
+		// Mit der Zentrale: Das Klassen-Ticket ersetzt den Raumcode und bestimmt die Klasse.
+		s := srv.store
+		if req.Ticket != "" {
+			var zs *Store
+			if srv.z != nil {
+				zs = srv.z.vorhanden(srv.z.ticketKlasse(req.Ticket))
+			}
+			if zs == nil {
+				fail(w, 410, "Die Anmeldung ist abgelaufen. Bitte öffne die NetzWerkstatt noch einmal über die Startseite.")
+				return
+			}
+			s = zs
 		}
 		name := normName(req.Name)
 		if name == "" {
@@ -658,7 +690,7 @@ func (srv *Server) routes() http.Handler {
 			return
 		}
 		s.mu.Lock()
-		if strings.TrimSpace(req.Room) != s.RoomCode {
+		if s == srv.store && strings.TrimSpace(req.Room) != s.RoomCode {
 			s.mu.Unlock()
 			fail(w, 403, "Der Raumcode stimmt nicht. Schau an die Tafel oder frag deine Lehrkraft.")
 			return
@@ -674,7 +706,7 @@ func (srv *Server) routes() http.Handler {
 				s.saveLocked()
 				s.mu.Unlock()
 				srv.clearCodeFails(st.ID)
-				writeJSON(w, 200, map[string]any{"token": st.Token, "name": st.Name, "returning": true, "newCode": true})
+				writeJSON(w, 200, map[string]any{"token": srv.outTok(s, st.Token), "name": st.Name, "returning": true, "newCode": true})
 				return
 			}
 			if wait := srv.codeLocked(st.ID); wait > 0 {
@@ -692,7 +724,7 @@ func (srv *Server) routes() http.Handler {
 				return
 			}
 			srv.clearCodeFails(id)
-			writeJSON(w, 200, map[string]any{"token": tok, "name": n, "returning": true})
+			writeJSON(w, 200, map[string]any{"token": srv.outTok(s, tok), "name": n, "returning": true})
 			return
 		}
 		inClass := 0
@@ -711,11 +743,15 @@ func (srv *Server) routes() http.Handler {
 		s.Students = append(s.Students, st)
 		s.saveLocked()
 		s.mu.Unlock()
-		writeJSON(w, 200, map[string]any{"token": st.Token, "name": st.Name, "newCode": true})
+		writeJSON(w, 200, map[string]any{"token": srv.outTok(s, st.Token), "name": st.Name, "newCode": true})
 	})
 
 	// Eigener Stand: Name, Arbeiten (nur Status), freigegebene Lösungen
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		st := s.studentByToken(bearer(r))
@@ -742,6 +778,10 @@ func (srv *Server) routes() http.Handler {
 	// Vorführungen: Die Lehrkraft sieht alle, Schüler nur die für ihre Klasse freigegebenen.
 	// Die Lehrkraft bekommt die Freigaben der Klasse ?class= (sonst der aktiven Klasse).
 	mux.HandleFunc("GET /api/demos", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if srv.isTeacher(r) {
 			s.mu.Lock()
 			defer s.mu.Unlock()
@@ -764,6 +804,10 @@ func (srv *Server) routes() http.Handler {
 	})
 
 	mux.HandleFunc("GET /api/work/{task}", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		st := s.studentByToken(bearer(r))
@@ -780,6 +824,10 @@ func (srv *Server) routes() http.Handler {
 	})
 
 	mux.HandleFunc("PUT /api/work/{task}", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		var req struct {
 			Network   json.RawMessage `json:"network"`
 			Submitted *bool           `json:"submitted"`
@@ -830,6 +878,7 @@ func (srv *Server) routes() http.Handler {
 	// ------------------------------------------------ Lehrkraft
 
 	mux.HandleFunc("POST /api/teacher/login", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.store
 		var req struct{ Password string }
 		if err := readBody(r, &req); err != nil {
 			fail(w, 400, "Ungültige Anfrage.")
@@ -866,14 +915,21 @@ func (srv *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/teacher/logout", func(w http.ResponseWriter, r *http.Request) {
 		srv.tmu.Lock()
 		delete(srv.teacherTokens, bearer(r))
+		delete(srv.zSitzungen, bearer(r))
 		srv.tmu.Unlock()
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 
 	// Das Lehrer-Passwort, nur für eine angemeldete Lehrkraft (zum Anmelden an anderen Geräten)
 	mux.HandleFunc("GET /api/teacher/password", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.store
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
+			return
+		}
+		if sz := srv.sitzung(bearer(r)); srv.z != nil && (sz == nil || !sz.admin) {
+			// Mit der Zentrale kennen nur Admins das Passwort (Notzugang).
+			fail(w, 403, "Das Lehrer-Passwort ist der Notzugang für Admins. Lehrkräfte öffnen die NetzWerkstatt über die Schulapp-Zentrale.")
 			return
 		}
 		s.mu.Lock()
@@ -884,10 +940,15 @@ func (srv *Server) routes() http.Handler {
 	})
 
 	mux.HandleFunc("GET /api/teacher/overview", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
 			return
 		}
+		zi := srv.zInfo(r, s) // vor s.mu: liest die Namen aller Klassen
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		type row struct {
@@ -896,6 +957,7 @@ func (srv *Server) routes() http.Handler {
 			Works   map[string]Work `json:"works"`
 			HasCode bool            `json:"hasCode"`
 			Class   string          `json:"class"`
+			Zentral bool            `json:"zentrale,omitempty"` // meldet sich über die Schulapp-Zentrale an
 		}
 		// Mit ?task= (und ?class=) schickt der Server die Netze nur für diese Aufgabe und
 		// Klasse mit, sonst nur den Stand. Alle Netze aller Klassen alle paar Sekunden zu
@@ -920,7 +982,7 @@ func (srv *Server) routes() http.Handler {
 				slim[tid] = wk
 			}
 			works = slim
-			rows = append(rows, row{ID: st.ID, Name: st.Name, Works: works, HasCode: st.CodeHash != "", Class: st.Class})
+			rows = append(rows, row{ID: st.ID, Name: st.Name, Works: works, HasCode: st.CodeHash != "", Class: st.Class, Zentral: st.ZID != ""})
 		}
 		sort.Slice(rows, func(i, j int) bool { return strings.ToLower(rows[i].Name) < strings.ToLower(rows[j].Name) })
 		addrs := []string{}
@@ -935,11 +997,15 @@ func (srv *Server) routes() http.Handler {
 		f := s.freigaben(fcls)
 		writeJSON(w, 200, map[string]any{"students": rows, "released": copyMap(f.Released), "roomCode": s.RoomCode, "addresses": addrs,
 			"unlocked": copyMap(f.Unlocked), "demos": copyMap(f.Demos), "freigabenClass": fcls, "customTasks": s.CustomTasks, "ownWorks": own,
-			"classes": s.classList(), "activeClass": s.ActiveClass})
+			"classes": s.classList(), "activeClass": s.ActiveClass, "zentrale": zi})
 	})
 
 	// Ein einzelnes Netz einer Schülerin oder eines Schülers (z. B. als Vorlage für eine eigene Aufgabe)
 	mux.HandleFunc("GET /api/teacher/work", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
 			return
@@ -959,8 +1025,15 @@ func (srv *Server) routes() http.Handler {
 	// Neue Klasse anlegen. Die erste Klasse wird gleich aktiv; Schüler, die schon ohne
 	// Klasse angemeldet sind, kommen dabei in diese Klasse.
 	mux.HandleFunc("POST /api/teacher/class-add", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
+			return
+		}
+		if !srv.nurOhneZentrale(w, s) {
 			return
 		}
 		// From: Klasse, deren Freigaben übernommen werden ("" = wie ab Werk)
@@ -1008,8 +1081,15 @@ func (srv *Server) routes() http.Handler {
 	})
 
 	mux.HandleFunc("POST /api/teacher/class-rename", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
+			return
+		}
+		if !srv.nurOhneZentrale(w, s) {
 			return
 		}
 		var req struct{ ID, Name string }
@@ -1041,8 +1121,15 @@ func (srv *Server) routes() http.Handler {
 	// Klasse aktiv schalten: Neue Anmeldungen landen in dieser Klasse, Schüler anderer
 	// Klassen werden abgemeldet (ihre Arbeiten bleiben erhalten).
 	mux.HandleFunc("POST /api/teacher/class-activate", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
+			return
+		}
+		if !srv.nurOhneZentrale(w, s) {
 			return
 		}
 		var req struct{ ID string }
@@ -1063,8 +1150,15 @@ func (srv *Server) routes() http.Handler {
 
 	// Klasse löschen – mit allen ihren Schülern und deren Arbeiten.
 	mux.HandleFunc("POST /api/teacher/class-delete", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
+			return
+		}
+		if !srv.nurOhneZentrale(w, s) {
 			return
 		}
 		var req struct{ ID string }
@@ -1106,8 +1200,15 @@ func (srv *Server) routes() http.Handler {
 
 	// Schüler in eine andere Klasse verschieben (z. B. wenn die falsche Klasse aktiv war).
 	mux.HandleFunc("POST /api/teacher/move-student", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
+			return
+		}
+		if !srv.nurOhneZentrale(w, s) {
 			return
 		}
 		var req struct{ Student, Class string }
@@ -1145,6 +1246,10 @@ func (srv *Server) routes() http.Handler {
 
 	// Aufgaben für Schüler freischalten oder sperren (einzeln oder ein ganzes Thema)
 	mux.HandleFunc("POST /api/teacher/unlock", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
 			return
@@ -1179,6 +1284,10 @@ func (srv *Server) routes() http.Handler {
 
 	// Vorführungen für Schüler freigeben oder sperren (einzeln oder alle)
 	mux.HandleFunc("POST /api/teacher/demos", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
 			return
@@ -1213,6 +1322,10 @@ func (srv *Server) routes() http.Handler {
 
 	// Eigene Aufgabe anlegen oder ersetzen (gleiche ID)
 	mux.HandleFunc("POST /api/teacher/custom", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
 			return
@@ -1249,6 +1362,10 @@ func (srv *Server) routes() http.Handler {
 	})
 
 	mux.HandleFunc("POST /api/teacher/custom-delete", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
 			return
@@ -1281,25 +1398,38 @@ func (srv *Server) routes() http.Handler {
 	// Baukasten-Zugang der Lehrkraft: Damit kann sie Aufbauten für eigene Aufgaben
 	// bauen und alle Aufgaben ausprobieren, auch gesperrte.
 	mux.HandleFunc("POST /api/teacher/workshop", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
 			return
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		// Mit der Zentrale hat jede Lehrkraft in jeder Klasse ihren eigenen Baukasten.
+		konto := ""
+		if sz := srv.sitzung(bearer(r)); sz != nil && s != srv.store {
+			konto = sz.konto
+		}
 		for _, st := range s.Students {
-			if st.Teacher {
-				writeJSON(w, 200, map[string]string{"token": st.Token})
+			if st.Teacher && st.Konto == konto {
+				writeJSON(w, 200, map[string]string{"token": srv.outTok(s, st.Token)})
 				return
 			}
 		}
-		st := &Student{ID: randomToken(6), Name: "Lehrkraft", Token: randomToken(16), Created: time.Now().Unix(), Teacher: true}
+		st := &Student{ID: randomToken(6), Name: "Lehrkraft", Token: randomToken(16), Created: time.Now().Unix(), Teacher: true, Konto: konto}
 		s.Students = append(s.Students, st)
 		s.saveLocked()
-		writeJSON(w, 200, map[string]string{"token": st.Token})
+		writeJSON(w, 200, map[string]string{"token": srv.outTok(s, st.Token)})
 	})
 
 	mux.HandleFunc("POST /api/teacher/release", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
 			return
@@ -1344,6 +1474,10 @@ func (srv *Server) routes() http.Handler {
 	})
 
 	mux.HandleFunc("POST /api/teacher/return", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		// Abgabe zurückgeben, damit weitergearbeitet werden kann
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
@@ -1366,6 +1500,10 @@ func (srv *Server) routes() http.Handler {
 
 	// Vergessenen Schüler-Code zurücksetzen: Beim nächsten Anmelden gilt der neu eingegebene Code.
 	mux.HandleFunc("POST /api/teacher/reset-code", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
 			return
@@ -1398,6 +1536,10 @@ func (srv *Server) routes() http.Handler {
 	// Arbeiten löschen: einzeln oder viele auf einmal. Jeder Eintrag nennt Schüler/in und Aufgabe;
 	// so lassen sich auch alle Arbeiten einer Aufgabe oder einer Gruppe in einem Schritt löschen.
 	mux.HandleFunc("POST /api/teacher/delete-works", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
 			return
@@ -1428,6 +1570,10 @@ func (srv *Server) routes() http.Handler {
 	// Mehrere Schüler auf einmal: entweder nur alle ihre Arbeiten löschen (Anmeldung bleibt)
 	// oder die Anmeldungen samt Arbeiten. Der Baukasten-Zugang der Lehrkraft bleibt immer.
 	mux.HandleFunc("POST /api/teacher/delete-students", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
 			return
@@ -1473,6 +1619,10 @@ func (srv *Server) routes() http.Handler {
 	})
 
 	mux.HandleFunc("POST /api/teacher/delete-student", func(w http.ResponseWriter, r *http.Request) {
+		s := srv.storeFor(w, r)
+		if s == nil {
+			return
+		}
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
 			return

@@ -12,6 +12,9 @@
   async function api(method, url, body, token, extra) {
     const headers = { 'Content-Type': 'application/json' };
     if (token) headers.Authorization = 'Bearer ' + token;
+    // Mit der Schulapp-Zentrale: die Klasse, die die Lehrkraft gerade zeigt (Schüler-Tokens tragen ihre Klasse selbst)
+    const klasse = store.get('nw_zklasse');
+    if (klasse && token) headers['X-Klasse'] = klasse;
     let res;
     try {
       res = await fetch(url, Object.assign({ method, headers, body: body === undefined ? undefined : JSON.stringify(body) }, extra));

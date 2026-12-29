@@ -12,6 +12,10 @@
     store.set('nw_teacher', m[1]);
     history.replaceState(null, '', location.pathname);
   }
+  // Über die Schulapp-Zentrale geöffnet (…/lehrer#zentrale=Einmal-Schlüssel)
+  const zm = /(?:^#|&)zentrale=([^&]+)/.exec(location.hash);
+  const zKey = zm ? decodeURIComponent(zm[1]) : '';
+  if (zKey) history.replaceState(null, '', location.pathname + location.search);
   // Rückkehr aus dem Ausprobieren: wieder dieselbe Aufgabe zeigen (…/lehrer.html?aufgabe=webseite)
   const backTask = new URLSearchParams(location.search).get('aufgabe');
   if (backTask) history.replaceState(null, '', location.pathname);
@@ -30,8 +34,16 @@
   }
 
   async function start() {
+    if (zKey) {
+      try {
+        const r = await api('POST', '/api/zentrale/login', { key: zKey });
+        if (S.token && S.token !== r.token) api('POST', '/api/teacher/logout', {}, S.token).catch(() => {});
+        S.token = r.token; store.set('nw_teacher', r.token);
+        store.del('nw_zklasse'); S.view = null; // mit der ersten eigenen Klasse beginnen
+      } catch (e) { $('login-error').textContent = e.message; }
+    }
     if (!S.token) { show('login'); return; }
-    try { await load(); show('dash'); loop(); } catch (e) { show('login'); }
+    try { await load(); show('dash'); loop(); } catch (e) { if (e.status === 404) $('login-error').textContent = e.message; show('login'); }
   }
 
   $('login-form').addEventListener('submit', async ev => {
@@ -47,8 +59,8 @@
   $('btn-logout').addEventListener('click', () => {
     // Auch auf dem Server abmelden, damit die Anmeldung nicht weiter gilt
     if (S.token) api('POST', '/api/teacher/logout', {}, S.token).catch(() => {});
-    store.del('nw_teacher'); S.token = null; clearInterval(S.timer);
-    $('login-pw').value = ''; $('login-error').textContent = '';
+    store.del('nw_teacher'); store.del('nw_zklasse'); S.token = null; clearInterval(S.timer);
+    $('login-pw').value = ''; $('login-error').textContent = S.z ? 'Lehrkräfte öffnen die NetzWerkstatt über die Schulapp-Zentrale.' : '';
     show('login');
   });
 
@@ -59,7 +71,7 @@
 
   async function load() {
     // Netze kommen nur für die angezeigte Aufgabe und Klasse mit, alles andere nur als Stand
-    const task = S.task, view = S.view;
+    const task = S.task, view = S.view, zk = store.get('nw_zklasse');
     const q = '?task=' + encodeURIComponent(task) + (view === null ? '' : '&class=' + encodeURIComponent(view));
     let data;
     try {
@@ -67,6 +79,8 @@
       $('conn-lost').hidden = true;
     } catch (e) {
       $('conn-lost').hidden = !e.offline;
+      // Die gemerkte Klasse ist nicht (mehr) erlaubt: mit der ersten eigenen Klasse weiter
+      if (e.status === 403 && store.get('nw_zklasse')) { store.del('nw_zklasse'); return load(); }
       if (e.status === 401) {
         store.del('nw_teacher'); S.token = null; clearInterval(S.timer);
         $('login-error').textContent = 'Du bist nicht mehr angemeldet (nach langer Pause oder einem Neustart des Programms). Bitte melde dich neu an.';
@@ -75,14 +89,54 @@
       throw e;
     }
     // Inzwischen andere Aufgabe oder Klasse gewählt: Diese Antwort passt nicht mehr
-    if (S.task !== task || S.view !== view) return load();
+    if (S.task !== task || S.view !== view || store.get('nw_zklasse') !== zk) return load();
     S.data = data;
+    applyZentrale(data.zentrale);
     NWEigene.install(S.data.customTasks || []);
     applyView();
     if (!graded().some(t => t.id === S.task)) { S.task = NWTasks.TASKS[0].id; return load(); }
     if (S.view !== view) return load(); // erste Antwort hat die Klasse festgelegt
     render();
     refreshAccessTasks();
+  }
+
+  // ---------------------------------------------------------------- Schulapp-Zentrale
+  // Mit der Zentrale hat jede Klasse ihre eigenen Daten. Die Klassen kommen aus der Zentrale;
+  // hier wird nur gewählt, welche gezeigt wird („Bisherige Daten“: nur für Admins).
+  const zKlasseIn = () => S.z && S.z.klasse !== 'bisher';
+  function applyZentrale(z) {
+    S.z = z || null;
+    if (!S.z) return;
+    store.set('nw_zklasse', S.z.klasse);
+    $('who').textContent = S.z.notzugang ? 'Notzugang' : S.z.name;
+    $('btn-password').hidden = !S.z.admin;
+    $('btn-beamer-code').hidden = zKlasseIn();
+    document.querySelector('.room').hidden = zKlasseIn();
+  }
+  function zPickHTML() {
+    const opts = S.z.klassen.map(c => `<option value="${esc(c.id)}" ${c.id === S.z.klasse ? 'selected' : ''}>${esc(c.name)}</option>`);
+    if (S.z.bisher) opts.push(`<option value="bisher" ${S.z.klasse === 'bisher' ? 'selected' : ''}>Bisherige Daten (ohne Zentrale)</option>`);
+    return `<label class="class-pick">Klasse <select id="sel-zklasse" aria-label="Klasse aus der Schulapp-Zentrale">${opts.join('')}</select></label>`;
+  }
+  function setZKlasse(id) {
+    store.set('nw_zklasse', id); S.z.klasse = id;
+    S.view = null; store.del('nw_view_class'); S.selected.clear();
+    load().catch(e => toast(e.message, 'error'));
+  }
+  function openCopyTask() {
+    const t = taskObj(), others = S.z.klassen.filter(c => c.id !== S.z.klasse);
+    const body = openModal(`<h2 class="modal-title">In eine andere Klasse kopieren</h2>
+      <p>Die eigene Aufgabe <b>${esc(t.title)}</b> auch in dieser Klasse anlegen. Gibt es sie dort schon, wird sie ersetzt. Arbeiten der Schüler bleiben in ihrer Klasse.</p>
+      <label class="class-pick">Klasse <select id="copy-to">${others.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label>
+      <p class="error" id="copy-error" role="alert"></p>
+      <div class="row end"><button class="btn primary" id="copy-go">Kopieren</button></div>`);
+    body.querySelector('#copy-go').addEventListener('click', async () => {
+      const to = body.querySelector('#copy-to').value;
+      try {
+        await api('POST', '/api/teacher/custom-copy', { id: t.id, to }, S.token);
+        closeModal(); toast(`„${t.title}“ ist jetzt auch in der ${S.z.klassen.find(c => c.id === to).name}. Dort ist sie noch nicht freigeschaltet.`, 'ok');
+      } catch (e) { body.querySelector('#copy-error').textContent = e.message; }
+    });
   }
 
   // ---------------------------------------------------------------- Klassen
@@ -109,6 +163,16 @@
 
   const backupBtn = `<button class="btn small" data-cls="backup" title="Alle Daten als Sicherungsdatei herunterladen oder aus einer Sicherung wiederherstellen">Daten sichern</button>`;
   function classBarHTML() {
+    const d = S.data;
+    if (zKlasseIn()) {
+      return zPickHTML() + `<div class="spacer"></div>`
+        + `<button class="btn small" data-cls="students" title="Anmeldungen und Arbeiten mehrerer Schüler dieser Klasse auf einmal löschen">Schüler verwalten</button>`
+        + backupBtn;
+    }
+    if (S.z) return zPickHTML() + legacyBarHTML();
+    return legacyBarHTML();
+  }
+  function legacyBarHTML() {
     const d = S.data;
     if (!classes().length) {
       return `<span class="muted">Alle Schülerinnen und Schüler stehen in einer gemeinsamen Liste.</span><div class="spacer"></div>`
@@ -287,7 +351,10 @@
     });
   }
 
-  $('class-bar').addEventListener('change', ev => { if (ev.target.id === 'sel-class') setView(ev.target.value); });
+  $('class-bar').addEventListener('change', ev => {
+    if (ev.target.id === 'sel-class') setView(ev.target.value);
+    if (ev.target.id === 'sel-zklasse') setZKlasse(ev.target.value);
+  });
   $('class-bar').addEventListener('click', ev => {
     const b = ev.target.closest('[data-cls]');
     if (!b) return;
@@ -446,6 +513,7 @@
     $('btn-show-solution').hidden = !cur.solution;
     $('chk-release').closest('label').hidden = !cur.solution;
     for (const id of ['btn-edit-task', 'btn-export-task', 'btn-delete-task']) $(id).hidden = !cur.custom;
+    $('btn-copy-class').hidden = !cur.custom || !zKlasseIn() || S.z.klassen.length < 2;
     $('btn-copy-task').hidden = !!cur.custom;
 
     const task = taskObj();
@@ -474,7 +542,7 @@
         <td class="actions">${has ? `<button class="btn small" data-view="${s.id}">Zeigen</button>` : ''}
           ${w && w.submitted ? `<button class="btn small ghost" data-return="${s.id}" title="Abgabe zurückgeben, damit weitergearbeitet werden kann">Zurückgeben</button>` : ''}
           ${has ? `<button class="btn small ghost" data-delwork="${s.id}" title="Nur die Arbeit zu dieser Aufgabe löschen – die Anmeldung und andere Aufgaben bleiben">Arbeit löschen</button>` : ''}
-          <span class="keep">${s.hasCode ? `<button class="btn small ghost" data-code="${s.id}" title="Vergessenen Code zurücksetzen">Code zurücksetzen</button>` : '<span class="badge" title="Beim nächsten Anmelden gilt der neu eingegebene Code">Code frei</span>'}
+          <span class="keep">${s.zentrale ? '<span class="badge" title="Meldet sich mit ihrem oder seinem Zugang aus der Schulapp-Zentrale an">über die Zentrale</span>' : s.hasCode ? `<button class="btn small ghost" data-code="${s.id}" title="Vergessenen Code zurücksetzen">Code zurücksetzen</button>` : '<span class="badge" title="Beim nächsten Anmelden gilt der neu eingegebene Code">Code frei</span>'}
           ${canMove(s) ? `<button class="btn small ghost" data-move="${s.id}" title="In eine andere Klasse verschieben">⇄ Klasse</button>` : ''}
           <button class="btn small ghost" data-del="${s.id}" title="Anmeldung mit allen Arbeiten löschen" aria-label="Anmeldung löschen">✕</button></span></td></tr>`;
     }).join('');
@@ -720,6 +788,8 @@
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
   const slug = s => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'aufgabe';
+
+  $('btn-copy-class').addEventListener('click', openCopyTask);
 
   $('btn-export-task').addEventListener('click', () => {
     const t = taskObj();

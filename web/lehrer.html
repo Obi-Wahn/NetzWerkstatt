@@ -27,7 +27,7 @@
 
 <section id="screen-dash" class="screen" hidden>
   <header class="topbar">
-    <div class="brand"><img src="img/logo.svg" alt=""><span class="brand-text">NetzWerkstatt <span class="muted">· Lehrkraft</span></span></div>
+    <div class="brand"><img src="img/logo.svg" alt=""><span class="brand-text">NetzWerkstatt <span class="muted">· <span id="who">Lehrkraft</span></span></span></div>
     <div class="spacer"></div>
     <span class="room" title="Raumcode für die Anmeldung der Schülerinnen und Schüler">Raumcode <b id="room-code"></b></span>
     <button id="btn-free" class="btn primary" title="Direkt ins freie Bauen wechseln – zum Vorführen am Beamer oder zum Ausprobieren. Oben links geht es zurück zur Lehreransicht.">Freies Bauen</button>
@@ -51,6 +51,7 @@
       <button id="btn-copy-task" class="btn small" title="Texte, Start und Musterlösung in eine neue eigene Aufgabe übernehmen">Als Vorlage für eigene Aufgabe</button>
       <button id="btn-edit-task" class="btn small" hidden>Bearbeiten</button>
       <button id="btn-export-task" class="btn small" hidden>Exportieren</button>
+      <button id="btn-copy-class" class="btn small" hidden title="Diese eigene Aufgabe auch in einer anderen deiner Klassen anlegen">In andere Klasse kopieren</button>
       <button id="btn-delete-task" class="btn small ghost" hidden>Löschen</button>
     </div>
     <div class="dash-tools">

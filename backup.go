@@ -39,7 +39,7 @@ type backupFile struct {
 }
 
 // Felder, die nicht in die Sicherung gehören und beim Wiederherstellen bleiben.
-var backupSkip = map[string]bool{"RoomCode": true, "TeacherPassword": true}
+var backupSkip = map[string]bool{"RoomCode": true, "TeacherPassword": true, "ZName": true}
 
 // backupLocked erzeugt die Sicherungsdatei. Aufrufer muss s.mu halten.
 func (s *Store) backupLocked() ([]byte, error) {
@@ -176,11 +176,14 @@ func backupCounts(s *Store) map[string]int {
 }
 
 func (srv *Server) backupRoutes(mux *http.ServeMux) {
-	s := srv.store
-
 	mux.HandleFunc("GET /api/teacher/backup", func(w http.ResponseWriter, r *http.Request) {
 		if !srv.isTeacher(r) {
 			fail(w, 401, "Bitte als Lehrkraft anmelden.")
+			return
+		}
+		// Mit der Zentrale: die Daten der gewählten Klasse
+		s := srv.storeFor(w, r)
+		if s == nil {
 			return
 		}
 		s.mu.Lock()
@@ -228,12 +231,20 @@ func (srv *Server) restore(w http.ResponseWriter, r *http.Request, apply bool) {
 		fail(w, 400, err.Error())
 		return
 	}
+	if srv.z != nil && r.Header.Get("X-Klasse") != bisher && len(tmp.Classes) > 0 {
+		// Klassen-Dateien der Zentrale haben keine eigenen Klassen.
+		fail(w, 400, "Diese Sicherung stammt aus einer NetzWerkstatt mit mehreren Klassen. Sie lässt sich nur in den „Bisherigen Daten“ wiederherstellen.")
+		return
+	}
 	counts := backupCounts(tmp)
 	if !apply {
 		writeJSON(w, 200, map[string]any{"ok": true, "counts": counts, "created": created})
 		return
 	}
-	s := srv.store
+	s := srv.storeFor(w, r)
+	if s == nil {
+		return
+	}
 	s.mu.Lock()
 	// Vorher den bisherigen Stand neben die Datendatei legen, falls die falsche Datei erwischt wurde.
 	cur, err := json.Marshal(s)

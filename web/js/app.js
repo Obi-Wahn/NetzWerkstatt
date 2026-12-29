@@ -43,6 +43,21 @@
     history.replaceState(null, '', location.pathname);
   }
 
+  // Über die Schulapp-Zentrale geöffnet (…/#zentrale=Einmal-Schlüssel)
+  const zMatch = /(?:^#|&)zentrale=([^&]+)/.exec(location.hash);
+  const zKey = zMatch ? decodeURIComponent(zMatch[1]) : '';
+  if (zKey) history.replaceState(null, '', location.pathname + location.search);
+  // Klassen-Zugang der Zentrale: ersetzt den Raumcode (gilt einen Schultag)
+  function setTicket(ticket, className) {
+    if (ticket) { store.set('nw_ticket', ticket); store.set('nw_ticket_klasse', className || ''); } else { store.del('nw_ticket'); store.del('nw_ticket_klasse'); }
+    const on = !!ticket;
+    $('login-room').required = !on;
+    $('login-room').closest('label').hidden = on;
+    $('login-klasse').hidden = !on;
+    $('login-klasse').textContent = on ? 'Klasse ' + (className || '') : '';
+  }
+  setTicket(store.get('nw_ticket'), store.get('nw_ticket_klasse'));
+
   // Lehrkraft springt aus ihrer Ansicht direkt ins freie Bauen (…/?frei=1)
   const freeParam = new URLSearchParams(location.search).has('frei');
   if (freeParam) history.replaceState(null, '', location.pathname);
@@ -74,7 +89,24 @@
     });
   }
 
+  async function zentraleLogin() {
+    try {
+      const r = await api('POST', '/api/zentrale/login', { key: zKey });
+      if (r.rolle === 'kind') {
+        S.token = r.token; store.set('nw_token', r.token);
+        lastMark = 0; markActive(); // gerade in der Zentrale angemeldet: nicht nachfragen
+      } else if (r.rolle === 'klasse') {
+        setTicket(r.ticket, r.className);
+        // Eine Anmeldung aus einer anderen Klasse gilt hier nicht.
+        if (S.token && !S.token.startsWith(r.klasse + '.')) { store.del('nw_token'); S.token = null; }
+      }
+    } catch (e) {
+      $('login-error').textContent = e.message;
+    }
+  }
+
   async function start() {
+    if (zKey) await zentraleLogin();
     if (!S.token) { show('login'); if (roomParam) setTimeout(() => $('login-name').focus(), 50); return; }
     try {
       const me = await api('GET', '/api/me', undefined, S.token);
@@ -102,7 +134,7 @@
     ev.preventDefault();
     $('login-error').textContent = '';
     try {
-      const r = await api('POST', '/api/login', { name: $('login-name').value, room: $('login-room').value, code: $('login-code').value });
+      const r = await api('POST', '/api/login', { name: $('login-name').value, room: $('login-room').value, code: $('login-code').value, ticket: store.get('nw_ticket') || undefined });
       S.token = r.token;
       store.set('nw_token', r.token);
       lastMark = 0; markActive();
@@ -113,6 +145,7 @@
       const wanted = taskParam && NWTasks.byId(taskParam);
       if (wanted && visible(wanted)) openTask(wanted.id); else showTasks();
     } catch (e) {
+      if (e.status === 410) setTicket(null); // Klassen-Zugang abgelaufen
       $('login-error').textContent = e.message;
     }
   });

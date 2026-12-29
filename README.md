@@ -175,6 +175,17 @@ NetzWerkstatt.exe -port 8080 -raumcode 1234 -passwort geheim -daten pfad/zur/dat
 | `-daten` | anderer Speicherort für die Datendatei |
 | `-kein-browser` | den Browser beim Start nicht öffnen |
 
+### Mit der Schulapp-Zentrale
+
+Startet die [Schulapp-Zentrale](https://github.com/Obi-Wahn/schulapp-control-center) die NetzWerkstatt, gibt sie ihr in der Umgebungsvariable `NETZWERKSTATT_ZENTRALE_SCHLUESSEL` ein Geheimnis mit. Dann gilt:
+
+- **Klassen aus der Zentrale:** Jede Klasse hat eine eigene Datei im Ordner `netzwerkstatt-klassen` neben der Datendatei, mit eigenen Schülern, Arbeiten, Freischaltungen und eigenen Aufgaben. Mehrere Klassen arbeiten gleichzeitig. Klassen werden in der Zentrale angelegt und umbenannt.
+- **Anmeldung ohne Passwort:** Lehrkräfte und Kinder kommen mit einem Einmal-Schlüssel aus der Zentrale an (unterschrieben mit dem Geheimnis, gültig eine Minute und nur einmal). Eine Lehrkraft sieht nur ihre eigenen Klassen und wählt sie oben in der Lehrkraft-Ansicht. Kinder aus einer Klasse mit Kinderliste sind sofort angemeldet; sonst geben sie Name und eigenen Code ein, der Raumcode entfällt.
+- **Bisherige Daten:** Die alte Datendatei bleibt unverändert. Admins der Zentrale sehen sie als „Bisherige Daten“. Das Lehrer-Passwort ist der Notzugang (zeigt alle Klassen); in der Lehrkraft-Ansicht sehen es nur Admins.
+- **Eigene Aufgaben** gehören zu einer Klasse; „In andere Klasse kopieren“ legt sie in einer weiteren Klasse an.
+
+Ohne diese Umgebungsvariable läuft alles wie oben beschrieben.
+
 ## Entwicklung
 
 Voraussetzung: [Go](https://go.dev) ab Version 1.24 und für die Tests [Node.js](https://nodejs.org).
@@ -200,6 +211,7 @@ Auf GitHub unter Releases → „Draft a new release“ einen neuen Tag wie `v0.
 | `start.go` | Start: Prüfungen, Meldungen, Browser öffnen |
 | `main.go` | Server: Anmeldung, Speichern, Lehrkraft-Schnittstelle, Auslieferung der Webseiten |
 | `backup.go` | Sicherung herunterladen und wiederherstellen |
+| `zentrale.go` | Betrieb mit der Schulapp-Zentrale: Einmal-Schlüssel, Datei je Klasse, Klassenwahl |
 | `paket/` | Anleitungen und Startskript für die Download-Pakete |
 | `web/js/sim.js` | Netzwerkmodell und Simulation (Weg der Pakete, DNS, HTTP) |
 | `web/js/tasks.js` | Aufgaben, Teilziele und Musterlösungen |
