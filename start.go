@@ -181,13 +181,32 @@ func main() {
 	}
 	store.saveLocked()
 	store.flush()
+	// Von der Schulapp-Zentrale gestartet: Klassen und Anmeldung kommen von dort.
+	var z *zentrale
+	if geheim := strings.TrimSpace(os.Getenv("NETZWERKSTATT_ZENTRALE_SCHLUESSEL")); geheim != "" {
+		if len(geheim) < 32 {
+			warn("Der Schlüssel der Schulapp-Zentrale ist zu kurz und wird nicht benutzt.")
+		} else {
+			z = neueZentrale(geheim, path)
+		}
+	}
+	os.Unsetenv("NETZWERKSTATT_ZENTRALE_SCHLUESSEL")
 	// Änderungen werden gebündelt jede Sekunde gespeichert und beim Beenden sofort.
 	go store.autoSave(time.Second)
+	if z != nil {
+		go z.autoSave(time.Second)
+	}
+	flushAll := func() {
+		store.flush()
+		if z != nil {
+			z.flushAll()
+		}
+	}
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM) // Strg+C oder Fenster schließen
 	go func() {
 		<-stop
-		store.flush()
+		flushAll()
 		os.Exit(0)
 	}()
 	check(true, "Daten geladen ("+fmt.Sprint(len(store.Students))+" angemeldete Schülerinnen und Schüler)")
@@ -219,7 +238,10 @@ func main() {
 		warn("Dieser Rechner hat keine Netzwerkverbindung. Die NetzWerkstatt funktioniert\n    nur auf diesem Rechner. Für die Klasse bitte mit dem Schulnetz (LAN/WLAN) verbinden.")
 	}
 
-	srv := &Server{port: p, store: store, teacherTokens: map[string]time.Time{}, codeFails: map[string]*codeFail{}}
+	srv := &Server{port: p, store: store, teacherTokens: map[string]time.Time{}, codeFails: map[string]*codeFail{}, z: z}
+	if z != nil {
+		check(true, "Klassen und Anmeldung kommen von der Schulapp-Zentrale (Ordner "+filepath.Base(z.ordner)+")")
+	}
 
 	// Einmal-Anmeldung für die automatisch geöffnete Lehrkraft-Ansicht
 	autoTok := randomToken(16)
@@ -272,7 +294,7 @@ func main() {
 	}
 
 	if err := <-errc; err != nil {
-		store.flush()
+		flushAll()
 		fatal("Der Server wurde unerwartet beendet: " + err.Error())
 	}
 }
