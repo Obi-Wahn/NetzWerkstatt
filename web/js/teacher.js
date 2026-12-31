@@ -106,9 +106,12 @@
   const zKlasseIn = () => S.z && S.z.klasse !== 'bisher';
   function applyZentrale(z) {
     S.z = z || null;
+    $('who').hidden = !S.z; $('brand-role').hidden = !!S.z;
     if (!S.z) return;
     store.set('nw_zklasse', S.z.klasse);
-    $('who').textContent = S.z.notzugang ? 'Notzugang' : S.z.name;
+    // Wer angemeldet ist, steht in allen Apps gleich da: 👤 Name · Lehrkraft oder nur 👤 Admin
+    $('who').innerHTML = S.z.notzugang ? '👤 Notzugang' : S.z.admin ? '👤 Admin' : `👤 <span class="konto-name">${esc(S.z.name)}</span> · Lehrkraft`;
+    $('who').title = S.z.notzugang ? 'Mit dem Lehrer-Passwort angemeldet' : S.z.admin ? 'Angemeldet als Admin' : `Angemeldet als ${S.z.name}, Lehrkraft`;
     $('btn-password').hidden = !S.z.admin;
     $('btn-beamer-code').hidden = zKlasseIn();
     document.querySelector('.room').hidden = zKlasseIn();

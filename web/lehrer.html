@@ -27,7 +27,7 @@
 
 <section id="screen-dash" class="screen" hidden>
   <header class="topbar">
-    <div class="brand"><img src="img/logo.svg" alt=""><span class="brand-text">NetzWerkstatt <span class="muted">· <span id="who">Lehrkraft</span></span></span></div>
+    <div class="brand"><img src="img/logo.svg" alt=""><span class="brand-text">NetzWerkstatt <span class="muted" id="brand-role">· Lehrkraft</span></span></div>
     <div class="spacer"></div>
     <span class="room" title="Raumcode für die Anmeldung der Schülerinnen und Schüler">Raumcode <b id="room-code"></b></span>
     <button id="btn-free" class="btn primary" title="Direkt ins freie Bauen wechseln – zum Vorführen am Beamer oder zum Ausprobieren. Oben links geht es zurück zur Lehreransicht.">Freies Bauen</button>
@@ -35,6 +35,7 @@
     <a class="btn" href="vorfuehrung.html?von=lehrer" title="Fertige Netze Schritt für Schritt erklären – zum Vorführen am Beamer. Dort gibst du die Vorführungen auch für Schüler frei.">▶ Vorführungen</a>
     <button id="btn-beamer-code" class="btn" title="Adresse, QR-Code und Raumcode groß am Beamer zeigen, damit sich alle anmelden können">Zugang am Beamer</button>
     <button id="btn-password" class="btn" title="Lehrer-Passwort zeigen, z. B. zum Anmelden an einem anderen Gerät">Lehrer-Passwort</button>
+    <span class="konto-wer" id="who" hidden></span>
     <button id="btn-logout" class="btn ghost">Abmelden</button>
   </header>
   <main class="dash">

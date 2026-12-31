@@ -6,6 +6,11 @@
 #screen-dash .topbar .btn { white-space: nowrap; padding-left: 13px; padding-right: 13px; }
 #screen-dash .topbar .theme-btn span { display: none; }
 @media (max-width: 1300px) { #screen-dash .brand-text { display: none; } }
+/* Wer über die Schulapp-Zentrale angemeldet ist: ein langer Name wird gekürzt, die Rolle bleibt */
+.konto-wer { display: inline-flex; align-items: baseline; min-width: 0; font-size: .9em; color: var(--muted); white-space: pre; }
+.konto-wer[hidden] { display: none; }
+.konto-name { max-width: 14em; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1300px) { .konto-name { max-width: 8em; } }
 .dash { max-width: 1400px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }
 .dash-main { min-width: 0; }
 .task-nav { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; position: sticky; top: 12px; max-height: calc(100vh - 90px); overflow-y: auto; }
