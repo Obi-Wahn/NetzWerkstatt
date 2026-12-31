@@ -656,7 +656,9 @@ func (srv *Server) routes() http.Handler {
 
 	mux.HandleFunc("GET /api/info", func(w http.ResponseWriter, r *http.Request) {
 		// „zentrale“: Version der Anmeldung über die Schulapp-Zentrale, die dieses Programm versteht
-		writeJSON(w, 200, map[string]any{"app": "NetzWerkstatt", "version": Version, "zentrale": 1, "zentraleAktiv": srv.z != nil})
+		// „anmeldung“: wohin die Zentrale Lehrkräfte und Kinder schickt
+		writeJSON(w, 200, map[string]any{"app": zentraleApp, "version": Version, "zentrale": 1, "zentraleAktiv": srv.z != nil,
+			"anmeldung": map[string]any{"lehrkraft": "/lehrer", "schueler": "/", "namensliste": false}})
 	})
 
 	// Schüler-Anmeldung: Name + Raumcode + eigener vierstelliger Code

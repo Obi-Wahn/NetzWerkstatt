@@ -1,7 +1,8 @@
 // Betrieb mit der Schulapp-Zentrale.
 //
 // Startet die Zentrale die NetzWerkstatt, gibt sie ihr ein Geheimnis mit
-// (Umgebungsvariable NETZWERKSTATT_ZENTRALE_SCHLUESSEL). Dann gilt:
+// (Umgebungsvariable ZENTRALE_SCHLUESSEL, bei einer älteren Zentrale
+// NETZWERKSTATT_ZENTRALE_SCHLUESSEL). Dann gilt:
 //
 //   - Jede Klasse der Zentrale hat hier eine eigene Datendatei im Ordner
 //     „netzwerkstatt-klassen“ neben der Datendatei. Darin steht dasselbe wie
@@ -39,6 +40,23 @@ import (
 	"sync"
 	"time"
 )
+
+// zentraleApp ist der Name dieser App im Einmal-Schlüssel und unter /api/info.
+const zentraleApp = "netzwerkstatt"
+
+// zentraleGeheimnis liest das Geheimnis der Zentrale: zuerst unter dem Namen, der
+// für alle Apps gilt, sonst unter dem früheren. Danach steht es nicht mehr in der
+// Umgebung, damit kein anderes Programm es erbt.
+func zentraleGeheimnis() string {
+	geheim := ""
+	for _, name := range []string{"ZENTRALE_SCHLUESSEL", "NETZWERKSTATT_ZENTRALE_SCHLUESSEL"} {
+		if geheim == "" {
+			geheim = strings.TrimSpace(os.Getenv(name))
+		}
+		os.Unsetenv(name)
+	}
+	return geheim
+}
 
 // Bisher: Kennung der bisherigen Datendatei in der Klassenauswahl (nur Admins).
 const bisher = "bisher"
@@ -120,7 +138,7 @@ func (z *zentrale) pruefen(text string) (*zSchluessel, error) {
 		return nil, ungueltig
 	}
 	var k zSchluessel
-	if json.Unmarshal(roh, &k) != nil || k.V != 1 || k.App != "netzwerkstatt" || len(k.N) < 8 {
+	if json.Unmarshal(roh, &k) != nil || k.V != 1 || k.App != zentraleApp || len(k.N) < 8 {
 		return nil, ungueltig
 	}
 	jetzt := time.Now().Unix()
