@@ -109,8 +109,10 @@
     $('who').hidden = !S.z; $('brand-role').hidden = !!S.z;
     if (!S.z) return;
     store.set('nw_zklasse', S.z.klasse);
-    // Wer angemeldet ist, steht in allen Apps gleich da: 👤 Name · Lehrkraft oder nur 👤 Admin
-    $('who').innerHTML = S.z.notzugang ? '👤 Notzugang' : S.z.admin ? '👤 Admin' : `👤 <span class="konto-name">${esc(S.z.name)}</span> · Lehrkraft`;
+    // Wer angemeldet ist, steht in allen Apps gleich da: 👤 Name · Lehrkraft oder nur 👤 Admin.
+    // Das Zeichen ist je App eigen: hier eine Figur aus Netzknoten, wie im Logo.
+    const symbol = '<svg class="konto-symbol" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5.5" fill="#1d5fa8"/><path d="M5.5 18.5a6.5 6.5 0 0 1 13 0" fill="none" stroke="#fff" stroke-width="2.4"/><g fill="#ffcf4a"><circle cx="12" cy="7.6" r="3.4"/><circle cx="5.5" cy="18.3" r="2.2"/><circle cx="18.5" cy="18.3" r="2.2"/></g></svg>';
+    $('who').innerHTML = symbol + (S.z.notzugang ? 'Notzugang' : S.z.admin ? 'Admin' : `<span class="konto-name">${esc(S.z.name)}</span> · Lehrkraft`);
     $('who').title = S.z.notzugang ? 'Mit dem Lehrer-Passwort angemeldet' : S.z.admin ? 'Angemeldet als Admin' : `Angemeldet als ${S.z.name}, Lehrkraft`;
     $('btn-password').hidden = !S.z.admin;
     $('btn-beamer-code').hidden = zKlasseIn();
