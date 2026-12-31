@@ -177,7 +177,7 @@ NetzWerkstatt.exe -port 8080 -raumcode 1234 -passwort geheim -daten pfad/zur/dat
 
 ### Mit der Schulapp-Zentrale
 
-Startet die [Schulapp-Zentrale](https://github.com/Obi-Wahn/schulapp-control-center) die NetzWerkstatt, gibt sie ihr in der Umgebungsvariable `NETZWERKSTATT_ZENTRALE_SCHLUESSEL` ein Geheimnis mit. Dann gilt:
+Startet die [Schulapp-Zentrale](https://github.com/Obi-Wahn/schulapp-control-center) die NetzWerkstatt, gibt sie ihr in der Umgebungsvariable `ZENTRALE_SCHLUESSEL` ein Geheimnis mit (ältere Zentralen: `NETZWERKSTATT_ZENTRALE_SCHLUESSEL`). Dann gilt:
 
 - **Klassen aus der Zentrale:** Jede Klasse hat eine eigene Datei im Ordner `netzwerkstatt-klassen` neben der Datendatei, mit eigenen Schülern, Arbeiten, Freischaltungen und eigenen Aufgaben. Mehrere Klassen arbeiten gleichzeitig. Klassen werden in der Zentrale angelegt und umbenannt.
 - **Anmeldung ohne Passwort:** Lehrkräfte und Kinder kommen mit einem Einmal-Schlüssel aus der Zentrale an (unterschrieben mit dem Geheimnis, gültig eine Minute und nur einmal). Eine Lehrkraft sieht nur ihre eigenen Klassen und wählt sie oben in der Lehrkraft-Ansicht. Kinder aus einer Klasse mit Kinderliste sind sofort angemeldet; sonst geben sie Name und eigenen Code ein, der Raumcode entfällt.

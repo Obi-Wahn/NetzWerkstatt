@@ -113,7 +113,8 @@ func runningInstance(port int) bool {
 	}
 	defer res.Body.Close()
 	var info struct{ App string }
-	return json.NewDecoder(res.Body).Decode(&info) == nil && info.App == "NetzWerkstatt"
+	// Bis v0.13 stand hier „NetzWerkstatt“, seitdem der Name aus dem Einmal-Schlüssel
+	return json.NewDecoder(res.Body).Decode(&info) == nil && strings.EqualFold(info.App, zentraleApp)
 }
 
 func openBrowser(url string) error {
@@ -183,14 +184,13 @@ func main() {
 	store.flush()
 	// Von der Schulapp-Zentrale gestartet: Klassen und Anmeldung kommen von dort.
 	var z *zentrale
-	if geheim := strings.TrimSpace(os.Getenv("NETZWERKSTATT_ZENTRALE_SCHLUESSEL")); geheim != "" {
+	if geheim := zentraleGeheimnis(); geheim != "" {
 		if len(geheim) < 32 {
 			warn("Der Schlüssel der Schulapp-Zentrale ist zu kurz und wird nicht benutzt.")
 		} else {
 			z = neueZentrale(geheim, path)
 		}
 	}
-	os.Unsetenv("NETZWERKSTATT_ZENTRALE_SCHLUESSEL")
 	// Änderungen werden gebündelt jede Sekunde gespeichert und beim Beenden sofort.
 	go store.autoSave(time.Second)
 	if z != nil {

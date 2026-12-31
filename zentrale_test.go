@@ -73,6 +73,28 @@ func zLogin(t *testing.T, h http.Handler, k zSchluessel) (int, map[string]any) {
 	return zCall(t, h, "POST", "/api/zentrale/login", "", "", map[string]string{"key": schluessel(testGeheim, k)})
 }
 
+func TestZentraleGeheimnisUndInfo(t *testing.T) {
+	const neu, alt = "ZENTRALE_SCHLUESSEL", "NETZWERKSTATT_ZENTRALE_SCHLUESSEL"
+	for _, f := range []struct{ neu, alt, will string }{
+		{"n1", "a1", "n1"}, {"", "a1", "a1"}, {"n1", "", "n1"}, {" ", "a1", "a1"}, {"", "", ""},
+	} {
+		t.Setenv(neu, f.neu)
+		t.Setenv(alt, f.alt)
+		if g := zentraleGeheimnis(); g != f.will {
+			t.Errorf("%+v: %q", f, g)
+		}
+		if os.Getenv(neu)+os.Getenv(alt) != "" {
+			t.Error("Das Geheimnis steht noch in der Umgebung")
+		}
+	}
+	_, h := zTestServer(t)
+	_, info := zCall(t, h, "GET", "/api/info", "", "", nil)
+	a, _ := info["anmeldung"].(map[string]any)
+	if info["app"] != "netzwerkstatt" || info["zentraleAktiv"] != true || a["lehrkraft"] != "/lehrer" || a["schueler"] != "/" || a["namensliste"] != false {
+		t.Errorf("info: %v", info)
+	}
+}
+
 func TestZentraleSchluessel(t *testing.T) {
 	_, h := zTestServer(t)
 	gut := schluessel(testGeheim, zSchluessel{Rolle: "lehrkraft", ID: "mueller", Name: "Frau Müller", Klassen: []zKlasse{k5a}})
